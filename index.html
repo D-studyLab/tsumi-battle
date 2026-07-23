@@ -81,6 +81,23 @@
     <div id="copied" style="font-size:11.5px;color:var(--sub);margin-top:6px"></div>
   </div></div>
 
+<style>
+  /* 解説セクション追加に伴う調整：ゲーム画面(canvas)の高さを保ったまま、下に本文をぶら下げる */
+  html,body { height:auto; min-height:100%; }
+  #view { min-height:calc(100vh - 96px); min-height:calc(100dvh - 96px); }
+</style>
+<section id="about" style="background:var(--bg);border-top:1px solid var(--line);padding:26px 16px 44px">
+  <div style="max-width:760px;margin:0 auto;line-height:1.9">
+    <h2 style="font-size:17px;margin:0 0 8px;padding-left:10px;border-left:4px solid var(--acc)">このゲームのルール</h2>
+    <p style="font-size:14.5px;color:var(--txt);margin:0 0 22px">積みバトルは、AIと交互にブロックを重ねていき、塔を崩してしまった側が負けになる3Dの対戦ゲームです。崩れるかどうかの判定はただ一点、「積み上がった全体の重心が、下で支えている面からはみ出したかどうか」だけ。本を机の端に少しずつずらして重ねるときと同じ理屈です。ブロックには質量が2倍の「重り」と半分の「羽根」が混ざっていて、どの順番で来るかが勝負のあやになります。崩れた瞬間には亀裂の演出とともに、何段目で重心が外れたのかも表示されます。</p>
+    <h2 style="font-size:17px;margin:0 0 8px;padding-left:10px;border-left:4px solid var(--acc)">攻略のヒント</h2>
+    <p style="font-size:14.5px;color:var(--txt);margin:0 0 22px">頼りになるのは画面下の重心メーターです。ブロックを動かすと「その位置に置いたらどうなるか」の余裕が先に表示されるので、バーが黄色や赤に寄る位置は素直に避けましょう。勝ち筋は、自分は安全圏を保ちながら、相手にとって置きにくい傾いた形へ塔を誘導していくこと。特に重りブロックは端に置くとわずかなずれでも崩れるため、AIに重りが回るタイミングを覚えておくと有利です。最高難度の「鬼」は2手先まで読んでくるので、目先の安定だけで置くと追い詰められます。</p>
+    <h2 style="font-size:17px;margin:0 0 8px;padding-left:10px;border-left:4px solid var(--acc)">つくった理由・仕掛け</h2>
+    <p style="font-size:14.5px;color:var(--txt);margin:0 0 22px">このゲームの出発点は「AIが何を考えているかが見える対戦」を形にしたかったことです。AIの手番では検討中の候補が半透明のゴーストとして塔の上に現れ、安全度に応じた色で明滅してから着手が決まります。内部では安定判定をひとつの関数に閉じ込めてあり、質量差が転倒に与える影響もテストで確かめながら作りました。計算はすべてブラウザの中だけで完結します。</p>
+    <p style="font-size:13.5px;color:var(--sub);margin:0">もっと詳しい遊び方 → <a href="https://d-studylab.com/games/guide/tsumi-battle.html" style="color:var(--acc)">積みバトルの解説ページ</a><br>ほかのゲーム → <a href="https://d-studylab.com/games/" style="color:var(--acc)">ミニゲームゲームズ一覧</a></p>
+  </div>
+</section>
+
 <script src="three.min.js"></script>
 <script src="stack.js"></script>
 <script>
