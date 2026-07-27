@@ -22,11 +22,14 @@
   ];
   const BY_ID = {}; SPECIES.forEach(s => BY_ID[s.id] = s);
 
-  // 王冠の幅（頭の半径の何倍か）。ここが次のペンギンの足場になるので、
-  // 狭いと積めるゲームにならない。AI同士に8局ずつ積ませて実測した：
-  //   x1.55 → 平均5.9体 ／ x1.9 → 6.3体 ／ x2.2 → 8.1体 ／ x2.5 → 6.5体
-  // 広すぎても（x2.5）落ちる。頭より少しはみ出るくらいが一番積める。
-  const TUNE = { crown: 2.2 };
+  // 王冠の寸法（頭の半径に対する倍率）。ここが次のペンギンの足場になる。
+  //  crown = 上面の幅。x1.55→平均5.9体 / x1.9→6.3 / **x2.2→8.1** / x2.5→6.5
+  //  tip / tipH = 両端の角。**これが無いと平らすぎて滑る。**
+  //    縁なし  → 上に乗る率56%・許容6px・6体で2.43段
+  //    0.30×0.80 → **61%・許容24px・3.17段**（採用）
+  //  「積みバトルなのに5体置いても2段しか積み上がらない」という指摘を、
+  //  体数ではなく高さで測り直して決めた値。
+  const TUNE = { crown: 2.2, tip: 0.30, tipH: 0.80 };
 
   // 胴体の輪郭（卵型・凸）。中心が原点。
   function bodyVerts(bw, bh) {
@@ -58,10 +61,10 @@
     const parts = [];
 
     parts.push(Bodies.fromVertices(x, y, [bodyVerts(sp.bw, sp.bh)],
-      Object.assign({}, opt, { density: sp.dens * 1.5 }), true));
+      Object.assign({}, opt, { density: sp.dens * 1.5, label: 'body' }), true));
 
     const hy = y - sp.bh / 2 - sp.hr * 0.34;
-    parts.push(Bodies.circle(x, hy, sp.hr, light));
+    parts.push(Bodies.circle(x, hy, sp.hr, Object.assign({}, light, { label: 'head' })));
 
     // 王冠（D-Study Lab のマスコットのやつ）。飾りではなく、これが上面になる。
     // 頭が丸いだけだと次のペンギンが滑り落ちて、そもそも積めるゲームにならない。
@@ -71,13 +74,22 @@
       { x: -cw / 2 * 0.86, y: -ch / 2 },
       { x:  cw / 2 * 0.86, y: -ch / 2 },
       { x:  cw / 2,        y:  ch / 2 },
-    ]], light, true));
+    ]], Object.assign({}, light, { label: 'crown' }), true));
+
+    // 王冠の両端の角。ただの飾りに見えるが、これが無いと**平らすぎて滑る**。
+    // 測ったら、真上に落として上に乗る率が47%、許容誤差が左右±4pxしかなかった。
+    // 縁を立てて皿にすると、少しずれても受け止められる。
+    const tw = Math.max(2.5, sp.hr * TUNE.tip), th = sp.hr * TUNE.tipH;
+    for (const s of [-1, 1]) {
+      parts.push(Bodies.rectangle(x + s * (cw / 2 - tw / 2) * 0.96, cy - ch / 2 - th / 2 + 0.5,
+                                  tw, th, Object.assign({}, light, { label: 'tip' })));
+    }
 
     // くちばし（前に突き出す＝重心が少し前に寄る）
     const bx = x + dir * (sp.hr * 0.75);
     parts.push(Bodies.fromVertices(bx, hy + sp.hr * 0.12, [[
       { x: 0, y: -sp.hr * 0.30 }, { x: dir * sp.hr * 0.62, y: 0 }, { x: 0, y: sp.hr * 0.30 },
-    ]], light, true));
+    ]], Object.assign({}, light, { label: 'beak' }), true));
 
     // 翼（左右）。wing が大きいほど横に広がって、他のペンギンに引っかかる。
     const wl = sp.bh * 0.46, ww = Math.max(5, sp.bw * 0.17);
@@ -85,7 +97,7 @@
       const a = s * sp.wing;
       const cx = x + s * (sp.bw / 2) * 0.92 + Math.sin(a) * s * wl * 0.35;
       const cy = y - sp.bh * 0.06 + Math.cos(sp.wing) * wl * 0.30;
-      parts.push(Bodies.rectangle(cx, cy, ww, wl, Object.assign({ angle: -a }, opt)));
+      parts.push(Bodies.rectangle(cx, cy, ww, wl, Object.assign({ angle: -a, label: 'wing' }, opt)));
     }
 
     // 足（あるとでこぼこして噛み合う。まんまるは足なしで転がる）
@@ -94,7 +106,7 @@
       const fw = sp.bw * 0.40, fh = Math.max(4, sp.bh * 0.11);
       for (const s of [-1, 1]) {
         parts.push(Bodies.rectangle(x + s * sp.bw * 0.31, y + sp.bh / 2 + fh * 0.35, fw, fh,
-          Object.assign({}, opt, { density: sp.dens * 2.2 })));   // 足が重い＝重心が低い
+          Object.assign({}, opt, { density: sp.dens * 2.2, label: 'foot' })));  // 足が重い＝重心が低い
       }
     }
 

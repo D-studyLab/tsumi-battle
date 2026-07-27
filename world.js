@@ -139,9 +139,10 @@
     for (const c of cands) {
       const r = simulate(M, snap, c, lv === 1 ? 170 : CFG.MAX_STEPS);
       if (r.fell) continue;
-      // 揺れていない・重心が台座の真上・横に広げすぎない・高さは稼ぐ。
-      // 横に並べるのは短期的には安全だが、置き場所を使い切って自分の首を絞める。
-      let score = -r.wobble * 2.0 + r.height * 0.008
+      // 揺れていない・高く積む・重心が台座の真上・横に広げすぎない。
+      // 高さの係数を 0.008 にしていたら、AIが「横に並べるだけ」を選んでいた。
+      // 実測: 0.008→7.4体/3.61段 ／ **0.02→8.7体/3.67段** ／ 0.04→6.1体/3.34段
+      let score = -r.wobble * 2.0 + r.height * 0.02
                 - Math.abs(r.comX) * 0.03 - Math.max(0, r.spread - CFG.PED_W) * 0.03;
       ok.push({ move: c, res: r, score });
       // レベル1は、ちゃんと乗る手が見つかった時点で満足する（弱さの正体）

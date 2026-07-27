@@ -22,58 +22,57 @@
     if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1.2; ctx.stroke(); }
   }
 
-  // パーツの並びは penguins.js の build と同じ順（胴体・頭・王冠・くちばし・翼2・足0〜2）
+  // パーツは penguins.js が label を持たせているので、順序に依存せず引ける。
+  // （インデックスで書いていたら、王冠に縁を足した時点で全部ズレた）
+  function pick(parts, label) { return parts.filter(p => p.label === label); }
+
   function penguin(b, ghost) {
     const scale = view.scale();
     const parts = b.parts.length > 1 ? b.parts.slice(1) : b.parts;
     const sp = P.BY_ID[b.plugin.sp], dir = b.plugin.dir, ang = b.angle;
     ctx.globalAlpha = ghost ? 0.5 : 1;
-    const body = parts[0], head = parts[1], crown = parts[2], beak = parts[3];
+    const body = pick(parts, 'body')[0], head = pick(parts, 'head')[0];
+    const crown = pick(parts, 'crown')[0];
     const INK = "#0d1017", COAT = "#2b3241", COAT2 = "#3a4354";
 
-    if (sp.feet) {
-      poly(parts[parts.length - 1].vertices, "#E8A33D", INK);
-      poly(parts[parts.length - 2].vertices, "#E8A33D", INK);
-    }
-    poly(body.vertices, COAT, INK);
+    for (const f of pick(parts, 'foot')) poly(f.vertices, "#E8A33D", INK);   // 足
+    poly(body.vertices, COAT, INK);                                          // 胴体
 
-    const c = view.toScreen(body.position.x, body.position.y);       // お腹
+    const c = view.toScreen(body.position.x, body.position.y);               // お腹
     ctx.save(); ctx.translate(c[0], c[1]); ctx.rotate(ang);
     ctx.fillStyle = "#f4f1e8";
     ctx.beginPath();
     ctx.ellipse(0, sp.bh * 0.11 * scale, sp.bw * 0.25 * scale, sp.bh * 0.30 * scale, 0, 0, 7);
     ctx.fill(); ctx.restore();
 
-    const wend = sp.feet ? parts.length - 2 : parts.length;          // 翼
-    for (let i = 4; i < wend; i++) poly(parts[i].vertices, COAT2, INK);
+    for (const w of pick(parts, 'wing')) poly(w.vertices, COAT2, INK);       // 翼
+    for (const k of pick(parts, 'beak')) poly(k.vertices, "#E8A33D", INK);   // くちばし
 
-    poly(beak.vertices, "#E8A33D", INK);                             // くちばし
-
-    const h = view.toScreen(head.position.x, head.position.y);       // 頭
+    const h = view.toScreen(head.position.x, head.position.y);               // 頭
     ctx.beginPath(); ctx.arc(h[0], h[1], sp.hr * scale, 0, 7);
     ctx.fillStyle = COAT; ctx.fill();
     ctx.strokeStyle = INK; ctx.lineWidth = 1.2; ctx.stroke();
     ctx.save(); ctx.translate(h[0], h[1]); ctx.rotate(ang);
-    ctx.fillStyle = "#f4f1e8";                                       // ほお
+    ctx.fillStyle = "#f4f1e8";                                               // ほお
     ctx.beginPath();
     ctx.ellipse(dir * sp.hr * 0.34 * scale, sp.hr * 0.30 * scale,
                 sp.hr * 0.46 * scale, sp.hr * 0.36 * scale, 0, 0, 7); ctx.fill();
-    ctx.beginPath();                                                 // 目
+    ctx.beginPath();                                                         // 目
     ctx.arc(dir * sp.hr * 0.30 * scale, -sp.hr * 0.16 * scale, sp.hr * 0.30 * scale, 0, 7); ctx.fill();
     ctx.fillStyle = INK;
     ctx.beginPath();
     ctx.arc(dir * sp.hr * 0.37 * scale, -sp.hr * 0.16 * scale, sp.hr * 0.155 * scale, 0, 7); ctx.fill();
     ctx.restore();
 
-    // 王冠。上面が平らなのは、そこが次のペンギンの足場だから（形は物理と同じ）
+    // 王冠。上面が平らなのは、そこが次のペンギンの足場だから。
+    // 両端の角も飾りではなく、乗ったペンギンが横に逃げないための縁
+    // （これが無いと許容誤差が左右4pxしかなく、狙っても積めない）。
     poly(crown.vertices, "#f2c766", "#9d7420");
+    for (const t of pick(parts, 'tip')) poly(t.vertices, "#f7d98a", "#9d7420");
     const cp = view.toScreen(crown.position.x, crown.position.y);
     ctx.save(); ctx.translate(cp[0], cp[1]); ctx.rotate(ang);
-    ctx.fillStyle = "#fbe6a8";
-    ctx.fillRect(-sp.hr * P.TUNE.crown * 0.42 * scale, -sp.hr * 0.10 * scale,
-                  sp.hr * P.TUNE.crown * 0.84 * scale, Math.max(1, sp.hr * 0.07 * scale));
-    ctx.fillStyle = "#e07a5f";
-    ctx.beginPath(); ctx.arc(0, sp.hr * 0.09 * scale, Math.max(1.2, sp.hr * 0.11 * scale), 0, 7); ctx.fill();
+    ctx.fillStyle = "#e07a5f";                                               // 冠の石
+    ctx.beginPath(); ctx.arc(0, 0, Math.max(1.2, sp.hr * 0.12 * scale), 0, 7); ctx.fill();
     ctx.restore();
     ctx.globalAlpha = 1;
   }

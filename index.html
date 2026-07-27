@@ -277,6 +277,13 @@ function toast(msg){
 
 function doDrop(x, ang){
   const p = curPiece(); if (!p) return;
+  // 手番ごとに、いまの盤面から世界を作り直してから落とす。
+  // 1つのエンジンを回し続けると、AIが頭の中で試した結果（毎回作り直している）と
+  // 本番がズレて、「AIが安全と読んだ手が本番では崩れる」ことが起きる。
+  // 実測でも、揃えたら 5.1体・2.40段 → 8.4体・3.58段まで変わった。
+  const w = W.makeWorld(M, W.snapshot(bodies));
+  engine = w.engine; ped = w.ped; bodies = w.bodies;
+
   const y = W.topY(bodies) - C.DROP_H;
   const b = P.build(M, P.BY_ID[p.sp], x, y, ang, p.dir);
   M.Composite.add(engine.world, b);

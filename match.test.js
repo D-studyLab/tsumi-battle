@@ -10,18 +10,24 @@ const P = require('./penguins.js');
 const W = require('./world.js');
 const C = W.CFG;
 
-// 本番（index.html）と同じ流れ: 1つのエンジンを回し続け、手番の変わり目で揺れを止める。
+// 本番（index.html）と同じ流れ。
+//
+// 手番ごとに snapshot から世界を作り直すのが肝。1つのエンジンを回し続けると、
+// AI が頭の中で試した結果（simulate は毎回作り直す）と本番がズレて、
+// 「AIが安全と読んだ手が本番では崩れる」ことが起きる。ズレたままだと、
+// ここで測った数字を信じて調整しても実機で再現しない。
 function playMatch(lvA, lvB, seed, opts) {
   opts = opts || {};
   const rng = W.mulberry(seed);
   const q = P.makeQueue(rng, 60);
-  const w = W.makeWorld(M, []);
-  const bodies = w.bodies;
-  let turn = 0, qi = 0;
+  let snap = [];
+  let turn = 0, qi = 0, top = 0;
 
   while (qi < q.length) {
     const lv = turn === 0 ? lvA : lvB;
-    const c = W.choose(M, W.snapshot(bodies), q[qi], q[qi + 1], lv, rng);
+    const c = W.choose(M, snap, q[qi], q[qi + 1], lv, rng);
+    const w = W.makeWorld(M, snap);              // ← 毎手ここから
+    const bodies = w.bodies;
     const sp = P.BY_ID[q[qi].sp];
     const b = P.build(M, sp, c.move.x, W.topY(bodies) - C.DROP_H, c.move.angle, q[qi].dir);
     M.Composite.add(w.engine.world, b);
@@ -30,18 +36,17 @@ function playMatch(lvA, lvB, seed, opts) {
     let steps = 0, quiet = 0;
     for (; steps < C.MAX_STEPS; steps++) {
       M.Engine.update(w.engine, C.DT);
-      if (W.anyFell(bodies)) return { loser: turn, n: qi, height: 0 };
+      if (W.anyFell(bodies)) return { loser: turn, n: qi, height: top };
       if (steps > 25 && W.maxSpeed(bodies) < C.SETTLE_V) { if (++quiet >= 8) break; } else quiet = 0;
     }
+    snap = W.snapshot(bodies);
     if (opts.calm !== false) {                        // 手番の変わり目で揺れを止める
-      for (const bb of bodies) {
-        M.Body.setVelocity(bb, { x: 0, y: 0 });
-        M.Body.setAngularVelocity(bb, 0);
-      }
+      for (const s2 of snap) { s2.vx = 0; s2.vy = 0; s2.va = 0; }
     }
+    top = Math.max(top, -W.topY(bodies));
     turn = 1 - turn;
   }
-  return { loser: -1, n: qi, height: -W.topY(bodies) };   // 積みきり = 引き分け
+  return { loser: -1, n: qi, height: top };   // 積みきり = 引き分け
 }
 
 let pass = 0, fail = 0;
@@ -53,12 +58,19 @@ function t(name, fn) {
 const SEEDS = [11, 22, 33, 44, 55, 66, 77, 88, 99, 123];
 
 console.log('\n■ 本番と同じ進め方で、対局が続く長さ');
-t('平均6体以上つづく', () => {
-  let tot = 0, mx = 0;
-  for (const s of SEEDS) { const r = playMatch(2, 2, s); tot += r.n; mx = Math.max(mx, r.n); }
-  const avg = tot / SEEDS.length;
-  console.log(`      平均${avg.toFixed(1)}体・最長${mx}体`);
-  return avg >= 6 ? `平均${avg.toFixed(1)}体` : false;
+t('平均6体以上つづき、ちゃんと上に積み上がる', () => {
+  // 体数だけ見ていたら「横に並べるだけ」を見逃した（実行係の検証で発覚）。
+  // ペンギン1体 ≒ 69px なので、高さを段数に直して一緒に測る。
+  let tot = 0, mx = 0, floors = 0;
+  for (const s of SEEDS) {
+    const r = playMatch(2, 2, s);
+    tot += r.n; mx = Math.max(mx, r.n); floors += r.height / 69;
+  }
+  const avg = tot / SEEDS.length, fl = floors / SEEDS.length;
+  console.log(`      平均${avg.toFixed(1)}体・最長${mx}体・高さ平均${fl.toFixed(2)}段`);
+  if (avg < 6) return false;
+  if (fl < 2.5) return false;              // 2段しか積めないなら「積みゲー」ではない
+  return `平均${avg.toFixed(1)}体・${fl.toFixed(2)}段`;
 });
 t('手番の変わり目で揺れを止める効果がある', () => {
   let on = 0, off = 0;
