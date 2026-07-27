@@ -37,6 +37,7 @@
 
   footer{flex:0 0 auto; border-top:1px solid var(--line); background:#12131a;
     padding:8px 10px calc(8px + env(safe-area-inset-bottom))}
+  footer.hide{display:none}   /* タイトル・結果画面では操作バーを出さない */
   .ctrl{display:flex; align-items:center; gap:8px; max-width:560px; margin:0 auto}
   .rot{flex:0 0 auto; width:62px; height:52px; border-radius:12px; border:1px solid var(--line);
     background:#1e2129; color:var(--ink); font-size:22px; cursor:pointer; user-select:none;
@@ -95,7 +96,7 @@
   <header>
     <div class="ttl">🐧 <b>積みバトル</b></div>
     <div class="streak" id="streak"></div>
-    <div class="turn" id="turn">—</div>
+    <div class="turn" id="turn" style="display:none"></div>
   </header>
   <div id="wrap">
     <canvas id="cv"></canvas>
@@ -152,7 +153,7 @@
       </div>
     </div>
   </div>
-  <footer>
+  <footer id="bar" class="hide">
     <div class="ctrl">
       <button class="rot" id="rl" aria-label="左に傾ける">↺</button>
       <button class="drop" id="drop">ここで落とす</button>
@@ -220,7 +221,17 @@ function newGame(lv){
 function curPiece(){ return queue[qi]; }
 
 function updateHud(){
+  // 遊んでいる最中だけ操作バーを出す。タイトルに「ここで落とす」が並んでいるのは変だった。
+  const showBar = (phase !== "title" && phase !== "over");
+  const bar = $("bar");
+  if (bar.classList.contains("hide") === showBar) {
+    bar.classList.toggle("hide", !showBar);
+    resize();                 // バーの分だけ盤面の高さが変わる
+  }
   const t = $("turn");
+  if (phase === "title") { t.textContent = ""; t.className = "turn"; t.style.display = "none"; }
+  else { t.style.display = ""; }
+  if (phase === "title") { $("hint").textContent = ""; $("streak").textContent = ""; return; }
   if (phase === "over") { t.textContent = "終了"; t.className = "turn"; }
   else if (phase === "thinking" || phase === "aiming") { t.textContent = "AIが考え中…"; t.className = "turn ai"; }
   else if (turn === 0) { t.textContent = "あなたの番"; t.className = "turn me"; }
@@ -482,7 +493,10 @@ for (let i = 0; i < lvBtns.length; i++) {
 $("howbtn").onclick = function(){ $("howto").classList.remove("hide"); };
 $("howclose").onclick = function(){ $("howto").classList.add("hide"); };
 $("again").onclick = function(){ newGame(level); };
-$("back").onclick = function(){ $("over").classList.add("hide"); $("title").classList.remove("hide"); phase = "title"; };
+$("back").onclick = function(){
+  $("over").classList.add("hide"); $("title").classList.remove("hide");
+  phase = "title"; updateHud();
+};
 $("copy").onclick = function(){
   const lv = ["", "見習い", "本気", "鬼"][level];
   const t = "🐧積みバトル " + lv + "ペンギンに" + (streak > 0 ? streak + "連勝" : "負けた")
