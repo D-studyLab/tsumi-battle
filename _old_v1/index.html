@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta property="og:title" content="積みバトル｜先読みAIと崩さず積む">
+<meta property="og:description" content="先読みするAIと交互にブロックを積む3D対戦。AIの脳内シミュレーションがゴーストで見える。重心メーターで「なぜ崩れるか」が分かる。崩したら負け。">
+<meta property="og:image" content="https://d-studylab.github.io/tsumi-battle/og.png">
+<meta property="og:url" content="https://d-studylab.github.io/tsumi-battle/">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="description" content="先読みAIと崩さず積む3D対戦。AIの思考がゴーストで見える。重心メーターと質量差ピースで「重心が支えを外れたら崩れる」を体感。">
+<title>積みバトル｜先読みAIと崩さず積む</title>
+<style>
+  :root { --bg:#0f1116; --panel:#181b22; --line:#2a2f3a; --txt:#e7eaef; --sub:#98a1ad;
+          --acc:#7cc4ff; --good:#6bdf9a; --bad:#ff8f8f; --gold:#e8c35a; }
+  @media (prefers-color-scheme: light) {
+    :root { --bg:#f4f6f8; --panel:#fff; --line:#dde3ea; --txt:#1b2027; --sub:#5b6673;
+            --acc:#1f6fb2; --good:#1f8a52; --bad:#c0492f; --gold:#a6791b; }
+  }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; }
+  body { background:var(--bg); color:var(--txt); font-family:"Segoe UI","Yu Gothic UI",Meiryo,sans-serif;
+    line-height:1.5; display:flex; flex-direction:column; }
+  .bar { display:flex; align-items:center; gap:10px; padding:8px 12px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  .bar h1 { font-size:16px; margin:0; }
+  .bar .who { font-size:14px; font-weight:bold; }
+  .bar .who.me { color:var(--acc); } .bar .who.ai { color:var(--gold); }
+  .spacer { flex:1; }
+  button { background:var(--acc); color:#08202f; font-weight:bold; border:0; border-radius:9px; padding:8px 14px; font-size:14px; cursor:pointer; }
+  button.ghost { background:transparent; color:var(--acc); border:1px solid var(--acc); font-weight:normal; }
+  button.small { padding:5px 9px; font-size:12.5px; }
+  #view { flex:1; width:100%; display:block; touch-action:none; background:#0a0c10; }
+  @media (prefers-color-scheme: light) { #view { background:#e8ecf2; } }
+  .foot { padding:7px 12px; border-top:1px solid var(--line); font-size:12.5px; color:var(--sub); display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .think { color:var(--gold); font-weight:bold; }
+  .banner { position:fixed; inset:0; display:none; align-items:center; justify-content:center; background:rgba(0,0,0,.6); z-index:9; }
+  .banner.on { display:flex; }
+  .banner .box { background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:24px 28px; text-align:center; max-width:88%; }
+  .banner .big { font-size:34px; font-weight:bold; margin-bottom:6px; }
+  select { background:var(--panel); color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:6px 8px; font-size:13px; }
+  .streak { font-size:12.5px; color:var(--gold); font-weight:bold; }
+  /* 重心メーター */
+  .com { display:flex; align-items:center; gap:8px; font-size:12px; color:var(--sub); }
+  .com .track { position:relative; width:120px; height:12px; border-radius:6px; background:color-mix(in srgb, var(--line) 70%, transparent); overflow:hidden; border:1px solid var(--line); }
+  .com .fill { position:absolute; top:0; bottom:0; left:0; transition:width .12s, background .12s; }
+  .com .val { font-family:ui-monospace,Consolas,monospace; min-width:44px; }
+  .pieceTag { display:inline-flex; align-items:center; gap:4px; font-weight:bold; }
+  .pieceTag.heavy { color:var(--bad); } .pieceTag.feather { color:var(--acc); }
+</style>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"積みバトル","url":"https://d-studylab.com/tsumi-battle/","genre":"AI対戦・物理","inLanguage":"ja","gamePlatform":"Web browser","operatingSystem":"Any (web browser)","applicationCategory":"GameApplication","playMode":"SinglePlayer","timeRequired":"PT5M","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"JPY"},"author":{"@type":"Organization","name":"D-studyLab","url":"https://d-studylab.com/"},"publisher":{"@type":"Organization","name":"D-studyLab"}}</script>
+</head>
+<body>
+  <div class="bar">
+    <h1>🏗️ 積みバトル</h1>
+    <span class="streak" id="streak"></span>
+    <span class="spacer"></span>
+    <label style="font-size:12.5px;color:var(--sub)">AI強さ
+      <select id="lvl"><option value="1">見習い</option><option value="3" selected>本気</option><option value="4">鬼（2手読み）</option></select>
+    </label>
+    <button class="ghost small" onclick="newGame()">新しい勝負</button>
+  </div>
+
+  <canvas id="view"></canvas>
+
+  <div class="foot">
+    <span class="who me" id="turn">あなたの番</span>
+    <span id="piece"></span>
+    <span class="com" id="com" title="全体の重心が支えの中央からどれだけ余裕があるか。0に近い＝きわどい">
+      <span>自分</span><span class="track"><i class="fill" id="comfill"></i></span><span class="val" id="comval">—</span>
+    </span>
+    <span class="com" id="opp" title="そこに置いたとき、相手がどれだけ安全に置けるか。狭いほど相手を追い詰めている">
+      <span>相手</span><span class="track"><i class="fill" id="oppfill"></i></span><span class="val" id="oppval">—</span>
+    </span>
+    <span class="spacer"></span>
+    <span id="msg">左右にドラッグ→離すと落下。崩したら負け。「相手」のバーが狭いほど、相手を追い詰めています。</span>
+  </div>
+
+  <div class="banner" id="banner"><div class="box">
+    <div class="big" id="bwin"></div>
+    <div id="bsub" style="color:var(--sub);margin-bottom:14px"></div>
+    <div id="bshare" style="font-family:ui-monospace,Consolas,monospace;font-size:12.5px;color:var(--sub);background:color-mix(in srgb,var(--line) 40%,transparent);border-radius:8px;padding:8px 10px;margin-bottom:12px;white-space:pre-wrap;display:none"></div>
+    <button onclick="newGame()">もう一度</button>
+    <button class="ghost" id="copybtn" onclick="copyShare()" style="display:none">結果をコピー</button>
+    <div id="copied" style="font-size:11.5px;color:var(--sub);margin-top:6px"></div>
+  </div></div>
+
+<style>
+  /* 解説セクション追加に伴う調整：ゲーム画面(canvas)の高さを保ったまま、下に本文をぶら下げる */
+  html,body { height:auto; min-height:100%; }
+  #view { min-height:calc(100vh - 96px); min-height:calc(100dvh - 96px); }
+</style>
+<section id="about" style="background:var(--bg);border-top:1px solid var(--line);padding:26px 16px 44px">
+  <div style="max-width:760px;margin:0 auto;line-height:1.9">
+    <h2 style="font-size:17px;margin:0 0 8px;padding-left:10px;border-left:4px solid var(--acc)">このゲームのルール</h2>
+    <p style="font-size:14.5px;color:var(--txt);margin:0 0 22px">積みバトルは、AIと交互にブロックを重ねていき、塔を崩してしまった側が負けになる3Dの対戦ゲームです。崩れるかどうかの判定はただ一点、「積み上がった全体の重心が、下で支えている面からはみ出したかどうか」だけ。本を机の端に少しずつずらして重ねるときと同じ理屈です。ブロックには質量が2倍の「重り」と半分の「羽根」が混ざっていて、どの順番で来るかが勝負のあやになります。崩れた瞬間には亀裂の演出とともに、何段目で重心が外れたのかも表示されます。</p>
+    <h2 style="font-size:17px;margin:0 0 8px;padding-left:10px;border-left:4px solid var(--acc)">攻略のヒント</h2>
+    <p style="font-size:14.5px;color:var(--txt);margin:0 0 22px">頼りになるのは画面下の重心メーターです。ブロックを動かすと「その位置に置いたらどうなるか」の余裕が先に表示されるので、バーが黄色や赤に寄る位置は素直に避けましょう。勝ち筋は、自分は安全圏を保ちながら、相手にとって置きにくい傾いた形へ塔を誘導していくこと。特に重りブロックは端に置くとわずかなずれでも崩れるため、AIに重りが回るタイミングを覚えておくと有利です。最高難度の「鬼」は2手先まで読んでくるので、目先の安定だけで置くと追い詰められます。</p>
+    <h2 style="font-size:17px;margin:0 0 8px;padding-left:10px;border-left:4px solid var(--acc)">つくった理由・仕掛け</h2>
+    <p style="font-size:14.5px;color:var(--txt);margin:0 0 22px">このゲームの出発点は「AIが何を考えているかが見える対戦」を形にしたかったことです。AIの手番では検討中の候補が半透明のゴーストとして塔の上に現れ、安全度に応じた色で明滅してから着手が決まります。内部では安定判定をひとつの関数に閉じ込めてあり、質量差が転倒に与える影響もテストで確かめながら作りました。計算はすべてブラウザの中だけで完結します。</p>
+    <p style="font-size:13.5px;color:var(--sub);margin:0">もっと詳しい遊び方 → <a href="https://d-studylab.com/games/guide/tsumi-battle.html" style="color:var(--acc)">積みバトルの解説ページ</a><br>ほかのゲーム → <a href="https://d-studylab.com/games/" style="color:var(--acc)">ミニゲームゲームズ一覧</a></p>
+  </div>
+</section>
+
+<script src="three.min.js"></script>
+<script src="stack.js"></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const S = STACK;
+const PED = { x: 3, w: 3 }, BOUNDS = [0, 9], DEPTH = 2;
+const COLZ = { me: 0x7cc4ff, ai: 0xe8c35a };
+const KINDLABEL = { normal: '', heavy: '重り×2', feather: '羽根×0.5' };
+let streak = 0; // 連勝カウント（同一難易度で継続）
+
+// ---------- sound ----------
+let AC=null;
+function tone(f,t0,dur,type,vol){try{if(!AC)AC=new (window.AudioContext||window.webkitAudioContext)();if(AC.state==="suspended")AC.resume();
+  const o=AC.createOscillator(),g=AC.createGain();o.type=type||"sine";o.frequency.value=f;
+  g.gain.setValueAtTime(0,AC.currentTime+t0);g.gain.linearRampToValueAtTime(vol||.1,AC.currentTime+t0+.01);
+  g.gain.exponentialRampToValueAtTime(.001,AC.currentTime+t0+dur);o.connect(g);g.connect(AC.destination);
+  o.start(AC.currentTime+t0);o.stop(AC.currentTime+t0+dur+.05);}catch(e){}}
+const sPlace=()=>tone(300,0,.09,"square",.08);
+const sWin=()=>{tone(523,0,.16,"triangle",.12);tone(784,.14,.28,"triangle",.12);};
+const sLose=()=>tone(150,0,.5,"sawtooth",.09);
+
+// ---------- three.js ----------
+const cv=$("view");
+const renderer=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true});
+const scene=new THREE.Scene();
+const camera=new THREE.PerspectiveCamera(38,1,0.1,200);
+camera.up.set(0,1,0);
+scene.add(new THREE.AmbientLight(0xffffff,0.82));
+const dl=new THREE.DirectionalLight(0xffffff,0.55);dl.position.set(6,12,10);scene.add(dl);
+const root=new THREE.Group();scene.add(root);          // tower + pedestal
+const ghostG=new THREE.Group();scene.add(ghostG);      // AI thinking ghosts
+const previewG=new THREE.Group();scene.add(previewG);  // player's current piece preview
+
+// mass factor -> depth & color tint: heavy = deeper/darker, feather = thinner/lighter
+function plankMesh(x,y,w,color,opacity,mf){
+  mf = mf == null ? 1 : mf;
+  const depth = mf >= 2 ? DEPTH*1.35 : mf <= 0.5 ? DEPTH*0.62 : DEPTH;
+  const height = mf >= 2 ? 1.02 : mf <= 0.5 ? 0.74 : 0.9;
+  const g=new THREE.Group();
+  const m=new THREE.Mesh(new THREE.BoxGeometry(w*0.96,height,depth),
+    new THREE.MeshLambertMaterial({color, transparent:opacity<1, opacity}));
+  m.position.set(x+w/2,y+0.5,0);
+  g.add(m);
+  if(opacity>=1){
+    const e=new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(w*0.96,height,depth)),
+      new THREE.LineBasicMaterial({color: mf>=2?0x000000:0x10131a}));
+    e.position.copy(m.position);g.add(e);
+  }
+  return g;
+}
+function clearGroup(g){while(g.children.length){const c=g.children.pop();if(c.geometry)c.geometry.dispose();}}
+
+// ---------- game state ----------
+let tower=[], owners=[], queue=[], turnIdx=0, over=false, phase="me", curX=3, level=3;
+// queue[i] = {w, kind, m}. player = even turns. tower[i] placed by owners[i].
+
+function firstPlank(){ const w=Math.min(queue[0].w,3); return {x:3, w, m:1}; }
+
+function newGame(){
+  const newLevel=+$("lvl").value;
+  if(newLevel!==level){ streak=0; level=newLevel; } // 難易度変更で連勝リセット
+  const seed=(Date.now()%2147483647)>>>0;
+  const rng=S.mulberry(seed);
+  queue=S.makePieceQueue(rng,60);
+  tower=[]; owners=[]; over=false; turnIdx=0;
+  const fp=firstPlank(); tower.push(fp); owners.push("base");
+  $("banner").classList.remove("on");
+  updateStreak();
+  rebuild();
+  beginTurn();
+}
+
+function updateStreak(){
+  const lv={1:"見習い",3:"本気",4:"鬼"}[level]||"";
+  $("streak").textContent = streak>0 ? `🔥 ${lv}AIに ${streak}連勝中` : "";
+}
+function curPiece(){ return queue[turnIdx+1]; } // +1 because queue[0] seeded the base
+function curWidth(){ return curPiece().w; }
+function curMass(){ return curPiece().m; }
+
+function beginTurn(){
+  if(over) return;
+  // キュー枯渇（60段積みきり）= 引き分け。実質「二人とも崩さず積みきった」名局。
+  if(!curPiece()){ return drawGame(); }
+  phase = (turnIdx%2===0) ? "me" : "ai";
+  const p=curPiece(), w=p.w;
+  const moves=S.legalMoves(tower,PED,w,BOUNDS);
+  if(!moves.length){ // current player can't place at all -> they lose
+    return lose(phase, "置ける場所がなかった");
+  }
+  const kindTxt = p.kind==='normal' ? '' : ` <span class="pieceTag ${p.kind}">${KINDLABEL[p.kind]}</span>`;
+  $("piece").innerHTML=`ブロック幅 ${w}${kindTxt}`;
+  if(phase==="me"){
+    $("turn").textContent="あなたの番"; $("turn").className="who me";
+    $("msg").innerHTML="左右にドラッグ→離すと落下。<b>緑=安定 / 赤=崩れる</b>";
+    curX=Math.max(moves[0],Math.min(moves[moves.length-1], Math.round((BOUNDS[0]+BOUNDS[1])/2 - w/2)));
+    if(!moves.includes(curX)) curX=moves[Math.floor(moves.length/2)];
+    showPreview();
+  } else {
+    $("turn").textContent="AIの番"; $("turn").className="who ai";
+    updateCom(null); // AIの手番中は現在の塔の重心を表示
+    updateOpp(null);
+    aiTurn();
+  }
+}
+
+// 全体重心 vs 支持スパンを 0..1 の余裕率でメーター表示（stabilityOracleのmarginをそのまま）
+function updateCom(candidateTower){
+  const t = candidateTower || tower;
+  const st = S.stabilityOracle(t, PED);
+  const fill=$("comfill"), val=$("comval");
+  if(st.margin===Infinity){ fill.style.width="100%"; fill.style.background="var(--good)"; val.textContent="安定"; return; }
+  // marginを 0(端)〜1.5(中央) 目安で正規化。負=崩壊。
+  const norm=Math.max(0,Math.min(1, st.margin/1.5));
+  fill.style.width=(st.stable?Math.max(6,norm*100):100)+"%";
+  fill.style.background = !st.stable ? "var(--bad)" : st.margin<0.4 ? "var(--gold)" : "var(--good)";
+  val.textContent = st.stable ? `余裕 ${st.margin.toFixed(2)}` : "崩壊";
+}
+
+// そこに置いたとき、相手にどれだけ余地が残るかを出す。
+// AIが手を選ぶときに使っている値（opponentBest）を、そのままプレイヤーにも見せている。
+function updateOpp(candidateTower){
+  const fill=$("oppfill"), val=$("oppval");
+  if(!candidateTower || phase!=="me" || over){ fill.style.width="0%"; val.textContent="—"; return; }
+  // 次に相手が置くピース（queue[turnIdx+2]）。AI側の aiChoose と同じ参照の仕方をする
+  const nextP = queue[turnIdx + 2];
+  if (!nextP) { fill.style.width="0%"; val.textContent="—"; return; }
+  const nw = nextP.w, nm = nextP.m;
+  let best;
+  try { best = S.opponentBest(candidateTower, PED, nw, BOUNDS, nm); }
+  catch(e){ fill.style.width="0%"; val.textContent="—"; return; }
+  if(best === -Infinity){                     // 相手に安全な置き場がない＝詰み
+    fill.style.width="100%"; fill.style.background="var(--good)";
+    val.textContent="詰み！"; return;
+  }
+  if(best === Infinity){ fill.style.width="100%"; fill.style.background="var(--bad)";
+    val.textContent="余裕あり"; return; }
+  // 相手の余地が広い＝こちらが不利、なので色は逆にする
+  const norm=Math.max(0,Math.min(1, best/1.5));
+  fill.style.width=Math.max(6,norm*100)+"%";
+  fill.style.background = best<0.4 ? "var(--good)" : best<0.9 ? "var(--gold)" : "var(--bad)";
+  val.textContent = `余地 ${best.toFixed(2)}`;
+}
+
+function showPreview(){
+  clearGroup(previewG);
+  if(phase!=="me"||over) return;
+  const w=curWidth(), m=curMass();
+  const y=tower.length;
+  const cand=S.withPlaced(tower,curX,w,m);
+  const stable=S.stabilityOracle(cand,PED).stable;
+  previewG.add(plankMesh(curX,y+1.4,w, stable?0x6bdf9a:0xff8f8f, 0.55, m));
+  updateCom(cand); // 置いた場合の重心を先読み表示
+  updateOpp(stable ? cand : null); // 置いた場合に相手へ残る余地
+}
+
+function dropCurrent(){
+  if(phase!=="me"||over) return;
+  const w=curWidth();
+  if(!S.canPlace(tower,curX,w)) return;
+  place(curX,w,curMass(),"me");
+}
+
+function place(x,w,m,owner){
+  tower=S.withPlaced(tower,x,w,m); owners.push(owner);
+  sPlace();
+  clearGroup(previewG); clearGroup(ghostG);
+  rebuild();
+  const st=S.stabilityOracle(tower,PED);
+  updateCom(null);
+  if(!st.stable){
+    // the placer toppled -> placer loses
+    animateCollapse(st.failAt);
+    return lose(owner, st.failAt, x, w);
+  }
+  turnIdx++;
+  setTimeout(beginTurn, 260);
+}
+
+// ---------- AI ----------
+function aiTurn(){
+  const p=curPiece(), w=p.w, m=p.m;
+  const nextP=queue[turnIdx+2], next2P=queue[turnIdx+3];
+  const rng=S.mulberry((turnIdx*2654435761)>>>0);
+  const {x,cands}=S.aiChoose(tower,PED,w, nextP?nextP.w:null, BOUNDS,rng,level, {
+    myM:m, nextM:nextP?nextP.m:null, next2W:next2P?next2P.w:null, next2M:next2P?next2P.m:null });
+  const depthTxt = level>=4 ? "2手先" : "次の1手";
+  $("msg").innerHTML=`<span class="think">🤖 考え中… 候補${cands.length}手を${depthTxt}まで先読み</span>`;
+  clearGroup(ghostG);
+  const y=tower.length;
+  for(const c of cands){
+    const col = c.topples ? 0xff8f8f : (c.ownMargin>0.8?0x6bdf9a:0xe8c35a);
+    ghostG.add(plankMesh(c.x,y+1.4,w,col,0.28,m));
+  }
+  let flashes=0;
+  const iv=setInterval(()=>{ ghostG.visible=!ghostG.visible; if(++flashes>6){clearInterval(iv);ghostG.visible=true;
+      clearGroup(ghostG);
+      if(x==null){ // AI has no safe move -> forced to topple -> AI loses
+        const any=S.legalMoves(tower,PED,w,BOUNDS)[0];
+        if(any!=null){ place(any,w,m,"ai"); } else { lose("ai",null,null,w); }
+      } else {
+        ghostG.add(plankMesh(x,y+1.4,w,0xffffff,0.5,m));
+        setTimeout(()=>place(x,w,m,"ai"),320);
+      }
+  }},120);
+}
+
+// ---------- rendering ----------
+function rebuild(){
+  clearGroup(root);
+  // pedestal (dark)
+  root.add(plankMesh(PED.x,-1,PED.w,0x444b57,1,1));
+  for(let i=0;i<tower.length;i++){
+    const p=tower[i], o=owners[i];
+    const col = o==="base"?0x9aa4b2 : (o==="me"?COLZ.me:COLZ.ai);
+    root.add(plankMesh(p.x,i,p.w,col,1,p.m));
+  }
+  frameCamera();
+}
+function frameCamera(){
+  const topY=tower.length+2;
+  const cx=(BOUNDS[0]+BOUNDS[1])/2+0.5;
+  const cyTarget=Math.max(3, topY/2);
+  const dist=Math.max(11, topY*1.15+7);
+  camera.position.set(cx, cyTarget+topY*0.15, dist);
+  camera.lookAt(cx, cyTarget, 0);
+}
+function resize(){ const w=cv.clientWidth,h=cv.clientHeight;
+  renderer.setSize(w,h,false); renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+  camera.aspect=w/h; camera.updateProjectionMatrix(); }
+addEventListener("resize",()=>{resize();});
+function loop(){ renderer.render(scene,camera); requestAnimationFrame(loop); }
+
+// ---------- collapse animation + 亀裂マーク ----------
+let falling=[];
+function crackMark(failAt){
+  // 崩れた界面に赤い亀裂（ジグザグ線）を出す。failAt=-1は地面、i>=0はtower[i]とtower[i+1]の間。
+  const y = failAt===-1 ? 0 : failAt+1;   // 界面のワールドY
+  const cx = (BOUNDS[0]+BOUNDS[1])/2+0.5;
+  const pts=[]; let x=cx-2.6;
+  for(let k=0;k<=8;k++){ pts.push(new THREE.Vector3(x, y+(k%2?0.28:-0.28), DEPTH/2+0.05)); x+=0.65; }
+  const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),
+    new THREE.LineBasicMaterial({color:0xff3b3b, linewidth:3}));
+  root.add(line);
+}
+function animateCollapse(failAt){
+  crackMark(failAt);
+  const from = failAt===-1?0:failAt+1;
+  falling=[];
+  for(let i=from;i<tower.length;i++){
+    const child=root.children[i+1]; // +1 for pedestal at index0
+    if(child) falling.push({obj:child, vx:(Math.random()-0.5)*0.2, vr:(Math.random()-0.5)*0.15, vy:0});
+  }
+  const start=performance.now();
+  function step(){
+    const t=performance.now()-start;
+    for(const f of falling){ f.vy-=0.02; f.obj.position.y+=f.vy; f.obj.position.x+=f.vx; f.obj.rotation.z+=f.vr; }
+    renderer.render(scene,camera);
+    if(t<1400) requestAnimationFrame(step);
+  }
+  step();
+}
+function failReason(failAt){
+  if(failAt==null) return "置ける場所がなかった";
+  if(failAt===-1) return "塔ぜんたいの重心が土台から外れた";
+  return `${failAt+1}段目と${failAt+2}段目の接触面で重心が外れた`;
+}
+
+// ---------- win/lose ----------
+let lastShare="";
+function lose(loser, failAt, x, w){
+  over=true; phase="over";
+  const iWon = loser==="ai";
+  const lvName={1:"見習い",3:"本気",4:"鬼"}[level]||"";
+  if(iWon){ streak++; } else { streak=0; }
+  iWon?sWin():sLose();
+  const height = tower.length-1; // 土台を除いた積んだ段数
+  setTimeout(()=>{
+    $("bwin").textContent = iWon ? "🎉 あなたの勝ち！" : "💥 あなたの負け…";
+    $("bwin").style.color = iWon ? "var(--good)" : "var(--bad)";
+    $("bsub").innerHTML = (iWon?"AIが":"あなたが") + `崩しました<br><span style="color:var(--sub)">${failReason(failAt)}・${height}段目</span>`;
+    // シェア文（既存ゲームのフォーマットに合わせる）
+    if(iWon && streak>0){
+      lastShare = `🏗️積みバトル ${lvName}AIに${streak}連勝（${height}段）\n先読みAIと崩さず積む3D対戦↓\nhttps://d-studylab.github.io/tsumi-battle/`;
+      $("bshare").textContent=lastShare; $("bshare").style.display="block"; $("copybtn").style.display="inline-block";
+    } else {
+      $("bshare").style.display="none"; $("copybtn").style.display="none";
+    }
+    $("copied").textContent="";
+    $("banner").classList.add("on");
+    updateStreak();
+  }, 900);
+}
+function copyShare(){
+  if(navigator.clipboard&&lastShare) navigator.clipboard.writeText(lastShare);
+  $("copied").textContent="コピーしました（Xに貼れます）";
+}
+function drawGame(){
+  over=true; phase="over"; sWin();
+  const height=tower.length-1;
+  const lvName={1:"見習い",3:"本気",4:"鬼"}[level]||"";
+  setTimeout(()=>{
+    $("bwin").textContent="🤝 引き分け（積みきり）";
+    $("bwin").style.color="var(--gold)";
+    $("bsub").innerHTML=`二人とも崩さず${height}段を積みきった！<br><span style="color:var(--sub)">${lvName}AI相手の名局</span>`;
+    lastShare=`🏗️積みバトル ${lvName}AIと${height}段を崩さず積みきって引き分け\n先読みAIと崩さず積む3D対戦↓\nhttps://d-studylab.github.io/tsumi-battle/`;
+    $("bshare").textContent=lastShare; $("bshare").style.display="block"; $("copybtn").style.display="inline-block";
+    $("banner").classList.add("on");
+  },700);
+}
+
+// ---------- input: drag to move current piece, release to drop ----------
+let dragging=false;
+function xFromPointer(e){
+  const r=cv.getBoundingClientRect();
+  const px=((e.touches?e.touches[0].clientX:e.clientX)-r.left)/r.width; // 0..1
+  const worldW=(BOUNDS[1]-BOUNDS[0]+2);
+  const wx=BOUNDS[0]-0.5+px*worldW;
+  const w=curWidth();
+  let x=Math.round(wx-w/2);
+  const moves=S.legalMoves(tower,PED,w,BOUNDS);
+  if(!moves.length) return null;
+  // snap to nearest legal
+  x=moves.reduce((best,m)=>Math.abs(m-x)<Math.abs(best-x)?m:best,moves[0]);
+  return x;
+}
+cv.addEventListener("pointerdown",e=>{ if(phase!=="me"||over)return; dragging=true; const x=xFromPointer(e); if(x!=null){curX=x;showPreview();} });
+cv.addEventListener("pointermove",e=>{ if(!dragging||phase!=="me"||over)return; const x=xFromPointer(e); if(x!=null){curX=x;showPreview();} e.preventDefault(); });
+cv.addEventListener("pointerup",e=>{ if(!dragging||phase!=="me"||over){dragging=false;return;} dragging=false; dropCurrent(); });
+cv.addEventListener("pointercancel",()=>{dragging=false;});
+
+resize(); loop(); newGame();
+</script>
+<!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "cc32ae35428c4eb7a7c645b45bf26308"}'></script><!-- End Cloudflare Web Analytics -->
+</body>
+</html>
