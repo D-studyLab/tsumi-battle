@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>積みバトル OG画像づくり</title>
+<style>
+  body{margin:0;background:#111;color:#ddd;font-family:system-ui,sans-serif;padding:16px}
+  canvas{width:600px;height:315px;display:block;border:1px solid #444;margin:10px 0}
+  button{padding:8px 14px;margin-right:8px;cursor:pointer}
+  #log{font-size:12px;white-space:pre-wrap;color:#9a988f}
+</style>
+</head>
+<body>
+<h3>積みバトル OG画像（1200×630）</h3>
+<div>
+  <button id="gen">別の塔を作る</button>
+  <span id="log">読み込み中…</span>
+</div>
+<canvas id="og" width="1200" height="630"></canvas>
+
+<script src="matter.min.js"></script>
+<script src="penguins.js"></script>
+<script src="world.js"></script>
+<script src="render.js"></script>
+<script>
+"use strict";
+// ゲーム本体と同じ物理・同じ描画で盤面を作って、そのまま OG画像にする。
+// 別に絵を用意すると「実物と違う」ことになるので、実際に積んだ塔を撮る。
+const M = Matter, P = PENGUIN, W = WORLD, C = W.CFG;
+const cv = document.getElementById("og"), ctx = cv.getContext("2d");
+let scale = 2.0, ox = 0, oy = 0;
+RENDER.init(ctx, { scale: function(){ return scale; },
+                   toScreen: function(x, y){ return [ox + x * scale, oy + y * scale]; } });
+
+function buildTower(seed, want){
+  const rng = W.mulberry(seed);
+  const q = P.makeQueue(rng, 40);
+  let snap = [];
+  for (let i = 0; i < q.length && snap.length < want; i++) {
+    const c = W.choose(M, snap, q[i], q[i + 1], 2, rng);
+    const r = W.simulate(M, snap, c.move);
+    if (r.fell) break;
+    snap = r.snap;
+  }
+  return snap;
+}
+
+function draw(seed){
+  const w = 1200, h = 630;
+  RENDER.sky(w, h, 40);
+
+  // 何度か積ませて、いちばん「塔」になったものを選ぶ。
+  // 体数で選ぶと横に並べただけの絵になるので、高さで選ぶ。
+  let best = [], bestH = 0;
+  for (let s = 0; s < 14; s++) {
+    const t = buildTower(seed + s * 31, 8);
+    if (!t.length) continue;
+    let top = 0;
+    for (const b of t) top = Math.min(top, b.y - 40);
+    if (-top > bestH) { bestH = -top; best = t; }
+  }
+  const world = W.makeWorld(M, best);
+  const bodies = world.bodies;
+
+  const top = W.topY(bodies);
+  const towerH = C.PED_H - top + 30;
+  scale = Math.min(2.3, (h * 0.88) / towerH);
+  ox = w * 0.755;                      // 塔は右寄せ。左は文字の場所
+  oy = h * 0.945 - C.PED_H * scale;
+
+  RENDER.poly(world.ped.vertices, "#2a3140", "#3f4a5e");
+  const l = [ox - C.PED_W / 2 * scale, oy], r = [ox + C.PED_W / 2 * scale, oy];
+  ctx.strokeStyle = "#55637f"; ctx.lineWidth = 2.4;
+  ctx.beginPath(); ctx.moveTo(l[0], l[1]); ctx.lineTo(r[0], r[1]); ctx.stroke();
+  for (const b of bodies) RENDER.penguin(b, false);
+
+  // 文字（左側）
+  ctx.textAlign = "left";
+  ctx.fillStyle = "#eceae4";
+  ctx.font = "bold 76px 'Hiragino Kaku Gothic ProN','Yu Gothic',Meiryo,sans-serif";
+  ctx.fillText("積み", 78, 250);
+  ctx.fillStyle = "#E8A33D";
+  ctx.fillText("バトル", 78 + ctx.measureText("積み").width + 8, 250);
+
+  ctx.fillStyle = "#c9c6bd";
+  ctx.font = "30px 'Hiragino Kaku Gothic ProN','Yu Gothic',Meiryo,sans-serif";
+  ctx.fillText("ペンギンを積んで、先に崩した方が負け。", 80, 316);
+  ctx.fillStyle = "#9a988f";
+  ctx.font = "25px 'Hiragino Kaku Gothic ProN','Yu Gothic',Meiryo,sans-serif";
+  ctx.fillText("本物の物理で動くので、置いてみるまで分かりません。", 80, 362);
+
+  ctx.fillStyle = "#E8A33D";
+  ctx.font = "bold 24px system-ui,sans-serif";
+  ctx.fillText("d-studylab.com/tsumi-battle/", 80, 452);
+
+  document.getElementById("log").textContent =
+    `${bodies.length}体・高さ${Math.round(-top)}px・seed=${seed}`;
+  return bodies.length;
+}
+
+let seed = 20260727;
+draw(seed);
+document.getElementById("gen").onclick = function(){ seed += 101; draw(seed); };
+
+// 保存用（自動テストから呼ぶ）
+window.__og = {
+  redraw: function(s){ seed = s; return draw(s); },
+  dataUrl: function(){ return cv.toDataURL("image/png"); },
+  size: function(){ return cv.toDataURL("image/png").length; },
+  chunk: function(i, n){ const d = cv.toDataURL("image/png"); const per = Math.ceil(d.length / n);
+                         return d.slice(i * per, (i + 1) * per); },
+};
+</script>
+</body>
+</html>
