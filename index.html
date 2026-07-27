@@ -67,10 +67,13 @@
     <span class="who me" id="turn">あなたの番</span>
     <span id="piece"></span>
     <span class="com" id="com" title="全体の重心が支えの中央からどれだけ余裕があるか。0に近い＝きわどい">
-      <span>重心</span><span class="track"><i class="fill" id="comfill"></i></span><span class="val" id="comval">—</span>
+      <span>自分</span><span class="track"><i class="fill" id="comfill"></i></span><span class="val" id="comval">—</span>
+    </span>
+    <span class="com" id="opp" title="そこに置いたとき、相手がどれだけ安全に置けるか。狭いほど相手を追い詰めている">
+      <span>相手</span><span class="track"><i class="fill" id="oppfill"></i></span><span class="val" id="oppval">—</span>
     </span>
     <span class="spacer"></span>
-    <span id="msg">左右にドラッグ→離すと落下。崩したら負け。</span>
+    <span id="msg">左右にドラッグ→離すと落下。崩したら負け。「相手」のバーが狭いほど、相手を追い詰めています。</span>
   </div>
 
   <div class="banner" id="banner"><div class="box">
@@ -201,6 +204,7 @@ function beginTurn(){
   } else {
     $("turn").textContent="AIの番"; $("turn").className="who ai";
     updateCom(null); // AIの手番中は現在の塔の重心を表示
+    updateOpp(null);
     aiTurn();
   }
 }
@@ -218,6 +222,31 @@ function updateCom(candidateTower){
   val.textContent = st.stable ? `余裕 ${st.margin.toFixed(2)}` : "崩壊";
 }
 
+// そこに置いたとき、相手にどれだけ余地が残るかを出す。
+// AIが手を選ぶときに使っている値（opponentBest）を、そのままプレイヤーにも見せている。
+function updateOpp(candidateTower){
+  const fill=$("oppfill"), val=$("oppval");
+  if(!candidateTower || phase!=="me" || over){ fill.style.width="0%"; val.textContent="—"; return; }
+  // 次に相手が置くピース（queue[turnIdx+2]）。AI側の aiChoose と同じ参照の仕方をする
+  const nextP = queue[turnIdx + 2];
+  if (!nextP) { fill.style.width="0%"; val.textContent="—"; return; }
+  const nw = nextP.w, nm = nextP.m;
+  let best;
+  try { best = S.opponentBest(candidateTower, PED, nw, BOUNDS, nm); }
+  catch(e){ fill.style.width="0%"; val.textContent="—"; return; }
+  if(best === -Infinity){                     // 相手に安全な置き場がない＝詰み
+    fill.style.width="100%"; fill.style.background="var(--good)";
+    val.textContent="詰み！"; return;
+  }
+  if(best === Infinity){ fill.style.width="100%"; fill.style.background="var(--bad)";
+    val.textContent="余裕あり"; return; }
+  // 相手の余地が広い＝こちらが不利、なので色は逆にする
+  const norm=Math.max(0,Math.min(1, best/1.5));
+  fill.style.width=Math.max(6,norm*100)+"%";
+  fill.style.background = best<0.4 ? "var(--good)" : best<0.9 ? "var(--gold)" : "var(--bad)";
+  val.textContent = `余地 ${best.toFixed(2)}`;
+}
+
 function showPreview(){
   clearGroup(previewG);
   if(phase!=="me"||over) return;
@@ -227,6 +256,7 @@ function showPreview(){
   const stable=S.stabilityOracle(cand,PED).stable;
   previewG.add(plankMesh(curX,y+1.4,w, stable?0x6bdf9a:0xff8f8f, 0.55, m));
   updateCom(cand); // 置いた場合の重心を先読み表示
+  updateOpp(stable ? cand : null); // 置いた場合に相手へ残る余地
 }
 
 function dropCurrent(){
