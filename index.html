@@ -106,7 +106,7 @@
       <div class="card">
         <h1>🐧 積み<b>バトル</b></h1>
         <p class="lead">ペンギンを1体ずつ積んでいきます。<br>
-        <b style="color:var(--ink)">崩した方が負け。</b>置いてみるまで、どうなるかは分かりません。</p>
+        <b style="color:var(--ink)">崩した方が負け。3本先取。</b><br>置いてみるまで、どうなるかは分かりません。</p>
         <div class="lv">
           <button data-lv="1">見習いペンギン<span>乗ればいい、くらいにしか考えていない</span></button>
           <button data-lv="2">本気ペンギン<span>いちばん揺れない置き方をさがす</span></button>
@@ -128,6 +128,7 @@
           <li><b>落とす</b> — <code>ここで落とす</code> ボタン、画面のタップ、または <code>スペース</code>。</li>
           <li><b>崩したら負け</b> — 1体でも台から落ちたら、落とした側の負けです。
           自分の番でも、先に積んであったペンギンが押し出されれば自分の負け。</li>
+          <li><b>3本先取</b> — 1局は数手で決まります。<b>先に3勝した方の勝ち。</b></li>
         </ol>
         <div class="why" style="margin-top:12px">ペンギンは6種類。<b>ぽっちゃり</b>は重くて下の段がきしみ、
         <b>ばんざい</b>は翼が引っかかって橋になり、<b>まんまる</b>は足がないので転がります。
@@ -143,7 +144,7 @@
         <div class="stat">
           <div><div class="n" id="sHeight">0</div><div class="l">積んだ高さ</div></div>
           <div><div class="n" id="sCount">0</div><div class="l">ペンギン</div></div>
-          <div><div class="n" id="sStreak">0</div><div class="l">連勝</div></div>
+          <div><div class="n" id="sStreak">0</div><div class="l">シリーズ連勝</div></div>
         </div>
         <div class="btnrow">
           <button class="pri" id="again">もう1回</button>
@@ -178,6 +179,10 @@ let engine, ped, bodies = [], queue = [], qi = 0;
 let phase = "title";          // title / aim / aiming / falling / thinking / over
 let level = 1, turn = 0;      // turn 0 = あなた, 1 = AI
 let aimX = 0, aimAng = 0, streak = 0, dropped = 0;
+// 1局は2〜3手で終わる。それ自体は変えず、3本先取にまとめて遊ぶ時間を作る
+// （検証で「ドキドキは作れているのに、乗ってきたところで結果画面になる」と出た）。
+const WIN_NEED = 3;
+let series = { me: 0, ai: 0, no: 1 };
 let cam = { y: 0, target: 0, shake: 0 };
 let rng = W.mulberry(1);
 let lastFallReason = "";
@@ -196,15 +201,22 @@ window.addEventListener("resize", resize);
 
 // 塔が低いうちは大きく、高くなったら引く。固定倍率にすると
 // 「6段積んでも全部見える」ように合わせるしかなく、序盤が豆粒になる。
+// 上限を 2.6 にしていたら、PCの縦長画面で「5体積んでも画面の下1/5」に
+// なってしまった（スマホの方が良く見えるという逆転が起きていた）。
 function updateCam(){
-  const need = C.PED_H + Math.max(90, -W.topY(bodies)) + C.DROP_H + 70;
-  const want = Math.min(viewW / 330, viewH / need);
-  const s = Math.max(0.55, Math.min(want, 2.6));
+  const need = C.PED_H + Math.max(70, -W.topY(bodies)) + C.DROP_H + 34;
+  const want = Math.min(viewW / 300, viewH / need);
+  const s = Math.max(0.55, Math.min(want, 3.6));
   scale += (s - scale) * 0.10;
   ox = viewW / 2;
   oy = viewH - (C.PED_H + 26) * scale;   // 台座の底を画面の下端すこし上に固定
 }
 function toScreen(x, y){ return [ox + x * scale, oy + y * scale]; }
+
+function newSeries(lv){
+  series = { me: 0, ai: 0, no: 1 };
+  newGame(lv);
+}
 
 function newGame(lv){
   level = lv;
@@ -234,16 +246,26 @@ function updateHud(){
   else { t.style.display = ""; }
   if (phase === "title") { $("hint").textContent = ""; $("streak").textContent = ""; return; }
   if (phase === "over") { t.textContent = "終了"; t.className = "turn"; }
-  else if (phase === "thinking" || phase === "aiming") { t.textContent = "AIが考え中…"; t.className = "turn ai"; }
+  else if (phase === "thinking" || phase === "aiming") {
+    t.textContent = ["", "3手だけ見て決める", "33手ぜんぶ試す", "65手試して、その先も読む"][level] || "考え中…";
+    t.className = "turn ai";
+  }
   else if (turn === 0) { t.textContent = "あなたの番"; t.className = "turn me"; }
   else { t.textContent = "AIの番"; t.className = "turn ai"; }
-  $("streak").textContent = streak > 0 ? streak + "連勝中" : "";
+  $("streak").textContent = (series.me || series.ai)
+    ? `${series.no}局目  ${series.me} − ${series.ai}` + (streak > 0 ? `　${streak}連勝中` : "")
+    : (streak > 0 ? streak + "連勝中" : "");
   const on = (phase === "aim" && turn === 0);
   $("drop").disabled = !on; $("rl").disabled = !on; $("rr").disabled = !on;
   const p = curPiece();
   if (p && phase !== "over" && phase !== "title") {
     const sp = P.BY_ID[p.sp];
-    $("hint").innerHTML = "いま持っているのは <b>" + sp.name + "</b> — " + sp.hint;
+    // 最初の1手だけ、操作とルールを出す。遊び方を読まずに始める人の方が多く、
+    // 検証では「どうやって位置を変えるのか画面のどこにも書いていない」
+    // 「崩したら負けというルールを、負けてから知る」の2つが出た。
+    $("hint").innerHTML = (dropped === 0 && series.no === 1 && series.me + series.ai === 0)
+      ? "<b>画面を左右になぞる</b>と位置が決まります。<b>崩した方が負け</b>です。"
+      : "いま持っているのは <b>" + sp.name + "</b> — " + sp.hint;
   } else $("hint").textContent = "";
 }
 
@@ -335,21 +357,44 @@ function aiMove(){
 }
 
 function endGame(kind){
+  // 二重呼び出しの防止。requestAnimationFrame のループと、外から進める step が
+  // 同じ tick で崩落を拾うと、1局なのに2敗ぶん数えてしまう（実際に踏んだ）。
+  if (phase === "over") return;
   phase = "over";
   const h = Math.max(0, -W.topY(bodies));
-  if (kind === "win") streak++; else if (kind === "lose") streak = 0;
-  $("resttl").textContent = kind === "win" ? "あなたの勝ち" : kind === "lose" ? "あなたの負け" : "引き分け";
-  $("resttl").className = "res " + (kind === "win" ? "win" : kind === "lose" ? "lose" : "");
-  $("reswhy").innerHTML = kind === "draw"
+  if (kind === "win") series.me++; else if (kind === "lose") series.ai++;
+  const decided = series.me >= WIN_NEED || series.ai >= WIN_NEED;
+  if (decided) { if (series.me >= WIN_NEED) streak++; else streak = 0; }
+
+  const ttl = $("resttl");
+  if (decided) {
+    ttl.textContent = series.me >= WIN_NEED ? "3本先取であなたの勝ち" : "3本先取でAIの勝ち";
+    ttl.className = "res " + (series.me >= WIN_NEED ? "win" : "lose");
+  } else {
+    ttl.textContent = kind === "win" ? "この局はあなたの勝ち"
+                    : kind === "lose" ? "この局はあなたの負け" : "この局は引き分け";
+    ttl.className = "res " + (kind === "win" ? "win" : kind === "lose" ? "lose" : "");
+  }
+  $("reswhy").innerHTML = (kind === "draw"
     ? "ペンギンを積みきりました。引き分けです。"
     : lastFallReason + (kind === "lose"
         ? "<br>崩した方が負けなので、あなたの負けです。"
-        : "<br>AIが崩したので、あなたの勝ちです。");
+        : "<br>AIが崩したので、あなたの勝ちです。"))
+    + `<br><br><b>${series.no}局目まで終わって ${series.me} − ${series.ai}</b>`
+    + (decided ? "" : `（先に${WIN_NEED}本とった方が勝ち）`);
   $("sHeight").textContent = Math.round(h) + "px";
   $("sCount").textContent = dropped + "体";
   $("sStreak").textContent = streak;
+  $("again").textContent = decided ? "もう1回（最初から）" : "次の局へ";
   updateHud();
   setTimeout(function(){ $("over").classList.remove("hide"); }, 950);
+}
+
+// 「次の局へ」＝スコアは持ち越したまま、盤面だけ作り直す
+function nextRound(){
+  if (series.me >= WIN_NEED || series.ai >= WIN_NEED) { newSeries(level); return; }
+  series.no++;
+  newGame(level);
 }
 
 // ---- 描画 ----（ペンギンの描き方は render.js）
@@ -422,11 +467,11 @@ $("drop").onclick = function(){ if (phase === "aim" && turn === 0) doDrop(aimX, 
 
 const lvBtns = document.querySelectorAll(".lv button");
 for (let i = 0; i < lvBtns.length; i++) {
-  lvBtns[i].onclick = function(){ newGame(+this.dataset.lv); };
+  lvBtns[i].onclick = function(){ newSeries(+this.dataset.lv); };
 }
 $("howbtn").onclick = function(){ $("howto").classList.remove("hide"); };
 $("howclose").onclick = function(){ $("howto").classList.add("hide"); };
-$("again").onclick = function(){ newGame(level); };
+$("again").onclick = function(){ nextRound(); };
 $("back").onclick = function(){
   $("over").classList.add("hide"); $("title").classList.remove("hide");
   phase = "title"; updateHud();
