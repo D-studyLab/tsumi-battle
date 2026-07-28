@@ -204,8 +204,12 @@ window.addEventListener("resize", resize);
 // 上限を 2.6 にしていたら、PCの縦長画面で「5体積んでも画面の下1/5」に
 // なってしまった（スマホの方が良く見えるという逆転が起きていた）。
 function updateCam(){
-  const need = C.PED_H + Math.max(70, -W.topY(bodies)) + C.DROP_H + 34;
-  const want = Math.min(viewW / 300, viewH / need);
+  // 余白を34→62にしても、落とすペンギンの王冠はまだ切れていた（実測で手の50%）。
+  // 原因は余白の大きさではなく、下端の勘定違い。oy は台座を PED_H+26 で固定して
+  // いるのに、need は PED_H しか数えていないので、その26pxぶん上が食われていた。
+  // いま必要な上の余白は「重心から上端まで」の最大 = ほっそりの56.5px。
+  const need = (C.PED_H + 26) + Math.max(70, -W.topY(bodies)) + C.DROP_H + 62;
+  const want = Math.min(viewW / 340, viewH / need);   // 台座を広げたぶん横も見る
   const s = Math.max(0.55, Math.min(want, 3.6));
   scale += (s - scale) * 0.10;
   ox = viewW / 2;

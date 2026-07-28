@@ -84,8 +84,10 @@ t('わずかにずらすと結果が変わる場所がある', () => {
     const r = W.simulate(M, snap, W.choose(M, snap, q[i], q[i + 1], 2, rng).move);
     if (r.fell) break; snap = r.snap;
   }
+  // 走査は台座の幅に合わせる（台座を230に広げたら、±40はどこも安全になった）
+  const half = W.CFG.PED_W * 0.4;
   const marks = [];
-  for (let x = -40; x <= 40; x += 4) {
+  for (let x = -half; x <= half; x += half / 15) {
     marks.push(W.simulate(M, snap, { x, angle: 0.5, sp: 'tall', dir: 1 }).fell ? 'X' : 'o');
   }
   const s = marks.join('');

@@ -11,7 +11,10 @@
   const P = isNode ? require('./penguins.js') : root.PENGUIN;
 
   const CFG = {
-    PED_W: 170, PED_H: 44,   // 台座（狭いと2〜3体で詰むので、実測して広げた）
+    // 台座。狭いと序盤で押し出されて自滅する。素朴に遊ぶ人の勝率で測ったら
+    //   170 → 15% ／ 200 → 20% ／ **230 → 30%**（AI同士も 7.3体3.39段 → 9.1体3.51段）
+    // 260 まで広げると 12.7体になって1局が間延びするので、230 で止めた。
+    PED_W: 230, PED_H: 44,
     GROUND_Y: 0,             // 台座の上面（世界座標の基準）
     FALL_Y: 220,             // これより下に落ちたら「落下」
     XMIN: -150, XMAX: 150,   // 落とせる横の範囲
@@ -112,9 +115,16 @@
   // レベル1: 落ちない手を1つ見つけたら、それでいい（読みなし）
   // レベル2: 落ちない手のうち、いちばん揺れが小さい手
   // レベル3: そのうえで「相手が次に置きにくくなる」手を選ぶ（1手先読み）
+  // 本気(2)の angs を [-0.5,0,0.5] → [0] にした。理由は実測で、素朴に打つ人（てっぺんの
+  // 真上・角度0）の勝率が seed120個で 5.8% → 14.2% に上がるから。
+  //   いまのまま 5.8% / 角度をやめる 14.2% / xs 11→5 が 9.2% / jitter 0.15→0.55 が 7.5%
+  // jitter（評価をわざとぶらす）はほとんど効かない。ぶらしても「落ちない手」の中から
+  // 選ぶので、順位が入れ替わっても崩れないため。AIを鈍くする方向では人間は勝てない。
+  // これで 見習い20% / 本気14% / 鬼5% になり、人間の側から見ても3段の階段になる。
+  // （その前は本気4.7%・鬼5.3%で、遊ぶ人には区別がつかなかった）
   const LEVELS = {
     1: { xs: 7,  angs: [0],                    look: 0, jitter: 0.55 },
-    2: { xs: 11, angs: [-0.5, 0, 0.5],         look: 0, jitter: 0.15 },
+    2: { xs: 11, angs: [0],                    look: 0, jitter: 0.15 },
     3: { xs: 13, angs: [-0.8, -0.35, 0, 0.35, 0.8], look: 1, jitter: 0 },
   };
 
@@ -135,6 +145,23 @@
   function choose(M, snap, piece, nextPiece, lv, rng) {
     const cfg = LEVELS[lv] || LEVELS[2];
     const cands = candidates(M, snap, piece, lv);
+
+    // 見習いは「乗ればいい」だけ。候補を順不同に見て、最初に落ちなかった手で決める。
+    // 上位の手を選ばないので、高くも積まないし、相手のことも考えない。
+    // ここを「安全手を3つ試して一番マシなもの」にしていたら、素朴に遊ぶ人の
+    // 勝率が25%しかなかった（初見が1度も勝てないと2回目を遊んでもらえない）。
+    if (lv === 1) {
+      const bag = cands.slice();
+      for (let i = bag.length - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        const t = bag[i]; bag[i] = bag[j]; bag[j] = t;
+      }
+      for (const c of bag) {
+        if (!simulate(M, snap, c, 170).fell) return { move: c, tried: cands.length, safe: 1 };
+      }
+      return { move: bag[0], desperate: true };
+    }
+
     const ok = [];
     for (const c of cands) {
       const r = simulate(M, snap, c, lv === 1 ? 170 : CFG.MAX_STEPS);
