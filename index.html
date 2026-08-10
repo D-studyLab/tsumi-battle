@@ -53,6 +53,8 @@
 
   .veil{position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
     background:#0b0c10ee; z-index:5; padding:18px; overflow:auto}
+  /* カードが画面より高いとき、上端が切れてスクロールできなくなるのを防ぐ */
+  .veil{align-items:safe center}
   .veil.hide{display:none}
   .card{width:100%; max-width:420px; background:var(--panel); border:1px solid var(--line);
     border-radius:16px; padding:22px 20px; text-align:center}
@@ -89,6 +91,12 @@
     background:#181a21e8; border:1px solid var(--line); border-radius:99px; padding:6px 16px;
     font-size:12.5px; color:var(--sub); pointer-events:none; opacity:0; transition:opacity .25s}
   .toast.on{opacity:1}
+
+  .about{text-align:left; font-size:11.5px; color:var(--sub); line-height:1.85;
+    margin-top:16px; border-top:1px solid var(--line); padding-top:10px}
+  .about h2{font-size:13px; color:var(--ink); margin:14px 0 5px; font-weight:bold; text-align:left}
+  .about h2:first-child{margin-top:0}
+  .about p{margin:0 0 8px}
 </style>
 </head>
 <body>
@@ -115,6 +123,20 @@
         <div class="btnrow"><button id="howbtn">遊び方をみる</button></div>
         <p class="mini">本物の2D物理で動いています。<br>
         <a href="https://d-studylab.com/games/">ほかのゲーム</a> ・ <a href="https://d-studylab.com/">D-Study Lab</a></p>
+
+        <section class="about">
+          <h2>このゲームについて</h2>
+          <p>「積みバトル」は、ペンギンを1体ずつ積んでいく対戦ゲームです。ルールはひとつ、先に崩した方が負け。遊び方は、まず画面を左右になぞって（マウスなら動かすだけで）ペンギンを横に動かし、<code>↺</code> <code>↻</code> のボタン（キーボードなら <code>←</code> <code>→</code>）で傾け、「ここで落とす」か画面タップ、または <code>スペース</code> キーで落とします。1体でも台から落ちたら、落とした側の負けです。自分の手番でも、先に積んであったペンギンが押し出されれば自分の負けになります。</p>
+
+          <h2>v1 から作り直した理由</h2>
+          <p>最初のバージョンは、「重心が支えの外に出たら倒れる」という計算式で判定していました。升目に板を置くだけなので、傾きもしないしずれもしない。つまり置く前に結果が確定していたのです。そうなると「ここに置くと崩れます」と赤で表示するくらいしかできず、それは遊びとして意味がありませんでした。v2 では本物の2D剛体物理（Matter.js）に載せ替えています。落として、当たって、回って、ずれる。置いてみるまで分からない、という状態をつくるための作り直しでした。積むものも板からペンギン6種（形も重さも違う）に変わり、操作は「ドラッグして離す」から「位置と角度を決めて落とす」に、結果をネタバレする予測表示は廃止しました。</p>
+
+          <h2>ペンギン6種とAI</h2>
+          <p>ペンギンは6種類です。ふつうはクセがなく、ぽっちゃりは重くて下の段がきしみ、ほっそりは背が高くて立たせにくい。ばんざいは翼が横に広いので引っかけて橋にでき、まんまるは足がないので転がり、ヒナは小さくて軽いのですき間に置けます。頭の王冠は飾りではなく足場で、上面が平らなのでそこに次のペンギンが乗ります。AIは3段階で、いずれもプレイヤーと同じ物理で実際に落としてみるだけです。AI専用の評価式は持っていません。見習い(L1)は落ちない手を3つ見つけたらそこで満足し、本気(L2)は候補33手を全部試していちばん揺れない手を選び、鬼(L3)は候補65手を試したうえで上位6手について「その形を渡されたら相手はどれだけ置けるか」を数えます。思考は Web Worker で別スレッドに逃がしています。メインスレッドでやると盤面によって1秒以上固まるためです。</p>
+
+          <h2>数字で決めたこと</h2>
+          <p>パラメータは推測ではなく、AI同士に積ませて実測して決めました。王冠の幅（頭の半径比）は、x1.55で平均5.9体、x1.9で6.3体、x2.2で8.1体、x2.5で6.5体という結果から x2.2 を採用しています。落下の高さは74pxが最良で、58pxでは7.6体、46pxでは7.1体でした。台座の幅は170pxとし、150pxでは6.6体、190pxでは7.8体でした。手番の変わり目で揺れを止める処理を入れると5.6体から6.2体に伸びました。本番と同じ進め方（1つのエンジンを回し続ける形）での対局は平均6.2体・最長9体で、10局中7局は見習いAI側が崩しています。人間にも勝ち目がある、という確認です。</p>
+        </section>
       </div>
     </div>
 
