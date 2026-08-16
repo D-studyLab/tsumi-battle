@@ -394,6 +394,7 @@ function endGame(kind){
   // 同じ tick で崩落を拾うと、1局なのに2敗ぶん数えてしまう（実際に踏んだ）。
   if (phase === "over") return;
   phase = "over";
+  if (window.SND) kind === "win" ? SND.win() : kind === "lose" ? SND.lose() : SND.tick();
   const h = Math.max(0, -W.topY(bodies));
   if (kind === "win") series.me++; else if (kind === "lose") series.ai++;
   const decided = series.me >= WIN_NEED || series.ai >= WIN_NEED;
@@ -733,13 +734,29 @@ loop();
      各ゲームは作りがばらばらなので、まず「押したら鳴る」だけを
      イベント委譲でまとめて付ける。ゲーム固有の音（正解・勝敗）は
      そのゲームの中から SND.ok() などを呼んで足す。            */
+  var CLICKABLE = "button,[role=button],.btn,a[href],summary," +
+                  "input[type=button],input[type=submit],label,[onclick]";
+
+  /** これは押せるものか。
+      ⚠ セレクタだけでは足りない。モンティホールのドアのように
+         <div class="door"> に onclick を **JSから** 付けている作りが多く、
+         その場合 [onclick] 属性は無い。実際 2026-08-16 に取りこぼした。
+         → 祖先を数段さかのぼって、onclick を持つか cursor:pointer かで判断する。 */
+  function isClickable(t) {
+    if (t.closest(CLICKABLE)) return true;
+    for (var el = t, i = 0; el && el.nodeType === 1 && i < 5; el = el.parentElement, i++) {
+      if (el.onclick) return true;
+      try { if (getComputedStyle(el).cursor === "pointer") return true; } catch (e) {}
+    }
+    return false;
+  }
+
   function autoWire() {
     document.addEventListener("pointerdown", function (e) {
       var t = e.target;
       if (!t || !t.closest) return;
       if (t.closest("#dslSndBtn")) return;                    // トグル自身は二重に鳴らさない
-      if (t.closest("button,[role=button],.btn,a[href],summary,input[type=button],input[type=submit],label"))
-        SND.click();
+      if (isClickable(t)) SND.click();
     }, true);
     document.addEventListener("keydown", function (e) {
       if (e.repeat) return;
